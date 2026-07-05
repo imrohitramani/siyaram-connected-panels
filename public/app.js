@@ -3,6 +3,8 @@ let filter = "all";
 let signalsCache = [];
 
 const adminPinKey = "siyaram.admin.pin";
+const clientPinKey = "siyaram.client.pin";
+const clientPin = "1234";
 
 function adminPin() {
   return sessionStorage.getItem(adminPinKey) || "";

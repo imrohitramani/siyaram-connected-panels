@@ -6,6 +6,10 @@
   "scripts": {
     "start": "node server.js"
   },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.56.0",
+    "ws": "^8.21.0"
+  },
   "engines": {
     "node": ">=18"
   }

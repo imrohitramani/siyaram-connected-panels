@@ -1,3 +1,5 @@
+import ws from "ws";
+import { createClient } from "@supabase/supabase-js";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -10,6 +12,15 @@ const dataDir = path.join(__dirname, "data");
 const dataFile = path.join(dataDir, "signals.json");
 const port = Number(process.env.PORT || 3000);
 const adminPin = process.env.ADMIN_PIN || "1234";
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SECRET_KEY,
+  {
+    realtime: {
+      transport: ws
+    }
+  }
+);
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -27,14 +38,27 @@ async function ensureDataFile() {
 }
 
 async function readSignals() {
-  await ensureDataFile();
-  try {
-    const raw = await readFile(dataFile, "utf8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
+  const { data, error } = await supabase
+    .from("signals")
+    .select("*")
+    .order("signal_date", { ascending: false });
+
+  if (error) {
+    console.error(error);
     return [];
   }
+
+  return (data || []).map((signal) => ({
+    id: signal.id,
+    stockName: signal.stock_name,
+    entryPrice: signal.entry_price,
+    targetPrice: signal.target_price,
+    stoploss: signal.stoploss,
+    signalDate: signal.signal_date,
+    status: signal.status,
+    createdAt: signal.created_at,
+    updatedAt: signal.created_at
+  }));
 }
 
 async function writeSignals(signals) {
@@ -132,14 +156,40 @@ async function handleApi(req, res, pathname) {
       return;
     }
     try {
-      const input = await readBody(req);
-      const signals = await readSignals();
-      const next = cleanSignal(input);
-      await writeSignals([next, ...signals]);
-      sendJson(res, 201, next);
-    } catch (error) {
-      sendJson(res, 400, { error: error.message });
-    }
+  const input = await readBody(req);
+  const next = cleanSignal(input);
+
+  const { data, error } = await supabase
+    .from("signals")
+    .insert([
+      {
+        stock_name: next.stockName,
+        entry_price: Number(next.entryPrice),
+        target_price: Number(next.targetPrice),
+        stoploss: Number(next.stoploss),
+        signal_date: next.signalDate,
+        status: next.status
+      }
+    ])
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  sendJson(res, 201, {
+    id: data.id,
+    stockName: data.stock_name,
+    entryPrice: data.entry_price,
+    targetPrice: data.target_price,
+    stoploss: data.stoploss,
+    signalDate: data.signal_date,
+    status: data.status,
+    createdAt: data.created_at
+  });
+
+} catch (error) {
+  sendJson(res, 400, { error: error.message });
+}
     return;
   }
 
@@ -160,21 +210,55 @@ async function handleApi(req, res, pathname) {
     }
 
     if (req.method === "DELETE") {
-      signals.splice(index, 1);
-      await writeSignals(signals);
-      sendJson(res, 200, { success: true });
-      return;
+     const { error } = await supabase
+  .from("signals")
+  .delete()
+  .eq("id", id);
+
+if (error) {
+  sendJson(res, 400, { error: error.message });
+  return;
+}
+
+sendJson(res, 200, { success: true });
+return;
     }
 
     if (req.method === "PUT" || req.method === "PATCH") {
       try {
-        const input = await readBody(req);
-        signals[index] = cleanSignal(input, signals[index]);
-        await writeSignals(signals);
-        sendJson(res, 200, signals[index]);
-      } catch (error) {
-        sendJson(res, 400, { error: error.message });
-      }
+  const input = await readBody(req);
+  const updated = cleanSignal(input, signals[index]);
+
+  const { data, error } = await supabase
+    .from("signals")
+    .update({
+      stock_name: updated.stockName,
+      entry_price: Number(updated.entryPrice),
+      target_price: Number(updated.targetPrice),
+      stoploss: Number(updated.stoploss),
+      signal_date: updated.signalDate,
+      status: updated.status
+    })
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  sendJson(res, 200, {
+    id: data.id,
+    stockName: data.stock_name,
+    entryPrice: data.entry_price,
+    targetPrice: data.target_price,
+    stoploss: data.stoploss,
+    signalDate: data.signal_date,
+    status: data.status,
+    createdAt: data.created_at
+  });
+
+} catch (error) {
+  sendJson(res, 400, { error: error.message });
+}
       return;
     }
   }
